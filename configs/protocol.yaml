@@ -1,0 +1,66 @@
+# Every protocol value in one place. Changing anything here after the freeze
+# (configs/frozen.yaml) is a deviation and must be logged in DEVIATIONS.md.
+
+dataset:
+  repo_id: usama10/retinal-dr-longitudinal
+  manifest: corrected_manifest.csv
+  clinical_xlsx: "Organized_Data of Patients.xlsx"
+  excluded_grades: [6, 7]          # post-photocoagulation, ungradable
+
+split:
+  fractions: {train: 0.8, val: 0.1, test: 0.1}
+  seed: 20261214
+  stratify_by: progressed          # follow-up grade > baseline grade (patient level)
+
+registration:
+  reference_width: 1024            # px; matching and QC error are measured at this width
+  clahe: {clip_limit: 2.0, tile_grid: 8}
+  sift_ratio: 0.75
+  ransac_reproj_threshold: 5.0     # px at reference width
+  ecc: {iterations: 200, eps: 1.0e-6}
+  qc:
+    min_common_area: 0.80          # fraction of the smaller usable retinal field
+    max_median_reproj_error: 20.0  # px at reference width
+    strict_max_median_reproj_error: 2.0   # sensitivity analysis
+    # Added 2026-12-14, before any outcome was examined (see DEVIATIONS.md):
+    # RANSAC inliers are within 5 px by construction, so the 20 px limit alone
+    # cannot reject a wrong transform. These three can.
+    min_inliers: 12
+    scale_range: [0.75, 1.30]
+    max_rotation_deg: 25.0
+
+segmentation:
+  lesion_weights: ALL              # combined-data weights
+  lesion_classes: [CWS, EX, HEM, MA]   # order used by fundus-lesions-toolkit (bg = 0)
+  lesion_resolution: 1024          # toolkit default: inference on the auto-cropped field at 1024 px
+  mask_width: 1472                 # px; vessel inference and stored masks (vessel model expects 1000-1500 px)
+
+grid:
+  candidates: [6, 8, 10, 12, 16, 20, 24]   # per side; widened from 8/12/16 on 2026-12-07
+  min_valid_fraction: 0.50
+  neighbour_weights: {orthogonal: 1.0, diagonal: 0.7071067811865476}
+
+labels:
+  lesion_classes: [MA, HEM, EX, CWS]
+  sigma_floor: 1.0e-6
+  tau_percentile: 95
+  tau_sensitivity_percentiles: [90, 97.5, 99]
+  stable_definition: followup_grade <= baseline_grade
+
+model:
+  l2_grid: [1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0]
+  gibbs: {chains: 4, burn_in_sweeps: 1000, retained_total: 10000}
+
+solvers:
+  device: cpu
+  threads: 1
+  budgets_s: [0.1, 0.5, 1.0, 5.0]
+  primary_budget_s: 1.0
+  repetitions: 20
+  seeds_base: 7000                 # repetition r uses seed seeds_base + r
+  scaling: {budgets_s: [0.1, 1.0], repetitions: 5}
+
+analysis:
+  bootstrap_resamples: 10000
+  bootstrap_seed: 424242
+  high_progression_percentile: 80

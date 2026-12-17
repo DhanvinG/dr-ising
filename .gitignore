@@ -1,0 +1,26 @@
+# local data that is not redistributed or is rebuilt by the scripts
+data/raw/
+data/interim/masks/
+data/interim/qc_reg/
+data/interim/qc_seg/
+derived/
+configs/local_data_path.txt
+
+# the photographs version of the example figure (raw images may not be redistributed) and builds that contain it
+report/figures/pipeline_example.png
+report/main.pdf
+report/report_overleaf.zip
+
+# logs that contain local machine paths
+results/**/run_log_utf16.txt
+
+# Python and LaTeX leftovers
+__pycache__/
+*.pyc
+.pytest_cache/
+*.aux
+*.log
+*.out
+.venv/
+venv/
+part3_archive/

@@ -1,0 +1,371 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+
+\graphicspath{{figures/}}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+\newcommand{\by}{\ensuremath{\times}}
+% Tables and figures placed exactly where they are written (no extra package needed)
+\makeatletter
+\newenvironment{tablehere}{\par\medskip\noindent\begin{minipage}{\textwidth}\def\@captype{table}\centering}{\end{minipage}\par\medskip}
+\newenvironment{figurehere}{\par\medskip\noindent\begin{minipage}{\textwidth}\def\@captype{figure}\centering}{\end{minipage}\par\medskip}
+\makeatother
+
+\title{Quantum-Inspired Agent-Based Modelling of Diabetic Retinopathy Progression:\\
+A Matched Comparison of Monte Carlo and Simulated Bifurcation\\ for Two-Year Spatial Prediction\\[0.4em]
+\large Methods and results report}
+\author{Dhanvin Ganeshkumar\\ Supervisor: Dr.~Mark Hannum}
+\date{17 December 2026}
+
+\begin{document}
+\maketitle
+
+\renewcommand{\abstractname}{Summary}
+\begin{abstract}
+This report describes what was built and what was found in the first two parts of a study of diabetic retinopathy (DR)
+progression. (1) Paired baseline and two-year colour fundus photographs of 508 patients were aligned, segmented and
+cut into regional ``agents'', each labelled as worsened or not worsened. (2) A spatial conditional Ising model, in
+which neighbouring regions influence each other, was compared with the same model without neighbour influence and
+with gradient-boosted trees (XGBoost).
+On 90 held-out test eyes the spatial model produced exactly the same maps as the independent model (difference in
+Dice 0.000), and no model was more than 0.007 better than predicting no worsening at all. The design was fixed before the test set was read, and
+the test set was read once. The third part of the study, a comparison of simulated bifurcation with Monte Carlo
+simulated annealing as solvers for this model, is in progress and is not reported here.
+\end{abstract}
+
+\section{Introduction}
+
+Diabetic retinopathy damages the retina over years. Grading scales describe the whole eye with one number, but the
+damage itself is local: microaneurysms, haemorrhages, exudates and cotton-wool spots appear at particular places.
+This project asks whether \emph{where} an eye will worsen over two years can be predicted from the baseline
+photograph, and whether a model in which neighbouring regions interact does this better than one in which every
+region is predicted alone.
+
+The interacting model is a conditional Ising model. Finding its most probable map is a combinatorial optimisation
+problem of the kind that quantum annealers and ``quantum-inspired'' classical algorithms are built for. That gives
+a further question: is simulated bifurcation (SB)~\cite{goto19,goto21}, a quantum-inspired algorithm, faster than ordinary Monte Carlo
+(MC) simulated annealing on these problems when both are given the same computer and the same time?
+
+The study has three parts:
+\begin{enumerate}
+\item Build an aligned regional dataset with worsened / not-worsened labels.
+\item Compare a spatial Ising model (coupling $J$ between neighbours) with an independent model ($J=0$) and with
+      XGBoost. Primary endpoint: Dice overlap between the predicted and the observed map.
+\item Compare SB with MC on the same frozen problems under equal wall-clock budgets.
+\end{enumerate}
+This report covers parts 1 and 2. Part 3 is in progress.
+
+\section{Part 1: the regional dataset}
+
+\subsection{Source and cohort}
+
+The data are a public longitudinal fundus dataset (licence CC~BY-NC~4.0) with a baseline and a follow-up
+photograph about two years apart and a clinical spreadsheet. It is hosted on Hugging Face as
+\texttt{usama10/retinal-dr-longitudinal}.
+The images are used here under that licence (non-commercial use, with credit to the dataset).
+
+\begin{tablehere}
+\centering
+\begin{tabular}{lr}
+\toprule
+Step & Count \\
+\midrule
+Patients on the baseline sheet & 624 \\
+Eligible (grades recorded, no grade 6 or 7 at either visit) & 562 \\
+\quad of which progressed (grade increased in either eye) & 105 (18.7\%) \\
+Baseline images processed & 1,234 \\
+Image pairs for which an alignment was found & 1,004 \\
+Pairs passing quality control & 869 \\
+\textbf{Final cohort: eye pairs / patients} & \textbf{858 / 508} \\
+\quad training / validation / test eye pairs & 685 / 83 / 90 \\
+\bottomrule
+\end{tabular}
+\caption{From the source data to the analysed cohort.}
+\end{tablehere}
+
+Patients were split 80/10/10 into training, validation and test sets, stratified by progression, with a fixed seed.
+The split is by patient, so both eyes of a patient are always in the same set. It was frozen (and its hash
+recorded) before any model was fitted.
+
+\subsection{Alignment}
+
+Each baseline image was aligned to the follow-up image of the same eye: contrast-limited histogram equalisation of
+the green channel, SIFT key points, a RANSAC affine fit, then ECC refinement. A pair passes quality control if the
+two images share at least 80\% of the usable retinal field and the median reprojection error of the matched points
+is below 20 pixels at a width of 1,024 pixels. Three further checks were added before any outcome was examined
+(at least 12 inlier matches, scale between 0.75 and 1.30, rotation at most 25$^\circ$), because the 20-pixel rule
+alone cannot reject a wrong alignment.
+
+The dataset's own list of image pairs was not reliable: 288 of its 1,115 pairs (26\%) failed quality control, and
+some paired two different eyes. Every baseline image was therefore matched against every follow-up image of the same
+patient and the best one-to-one pairing was kept.
+
+\subsection{Segmentation, regions and labels}
+
+Vessels and four lesion classes (microaneurysms MA, haemorrhages HEM, hard exudates EX, cotton-wool spots CWS) were
+segmented on all 1,738 retained images with the \texttt{fundus-vessels-toolkit} and \texttt{fundus-lesions-toolkit}
+models at their default settings. Each eye was then cut into a $g\by g$ grid for seven sizes,
+$g\in\{6,8,10,12,16,20,24\}$. A region is used if at least half of its area is valid retina in both aligned images.
+Figure~\ref{fig:pipeline} shows the steps.
+
+\begin{figurehere}
+\centering
+% The photographs version is used when the file exists locally. The dataset card does not allow raw images
+% to be redistributed, so the public copy of this report falls back to the same eye drawn from its masks.
+\IfFileExists{figures/pipeline_example.png}{%
+\includegraphics[width=\textwidth]{pipeline_example.png}
+\caption{The four steps that turn two photographs into a regional label map, shown on one training eye
+(photographs from the public dataset, CC BY-NC 4.0). The follow-up photograph has been moved onto the baseline
+photograph so that the same grid fits both. The two visits used different cameras, which is why the colours differ.}%
+}{%
+\includegraphics[width=\textwidth]{pipeline_example_masks.png}
+\caption{The four steps that turn two photographs into a regional label map, shown on one training eye.
+The eye is drawn from its segmentation masks, because the dataset's terms do not allow the photographs
+themselves to be redistributed. The follow-up has been moved onto the baseline so that the same grid fits both.}%
+}
+\label{fig:pipeline}
+\end{figurehere}
+
+For region $i$ and lesion class $k$, let $\Delta f_{ik}$ be the change in the fraction of the region's area covered
+by that lesion, and $\sigma_k$ the standard deviation of that change in clinically stable training eyes. The
+worsening score and label are
+\[
+s_i=\sum_{k\in\{\mathrm{MA,HEM,EX,CWS}\}}\max\!\left(0,\frac{\Delta f_{ik}}{\sigma_k}\right),\qquad
+z_i=\begin{cases}1 & s_i>\tau\\ 0 & \text{otherwise,}\end{cases}
+\]
+where $\tau$ is the 95th percentile of $s$ in stable training eyes. Only increases count, and vessels are not part
+of the score.
+
+\begin{tablehere}
+\centering
+\begin{tabular}{crrrrr}
+\toprule
+Grid & Valid regions & $\tau$ & Worsened regions, & Worsened regions, & Eyes with no \\
+ & per eye & & stable patients & progressed patients & worsened region \\
+\midrule
+6\by6 & 26.2 & 0.08 & 5.0\% & 8.1\% & 49.3\% \\
+8\by8 & 44.7 & 0.00 & 3.7\% & 5.6\% & 46.1\% \\
+10\by10 & 68.8 & 0.00 & 2.7\% & 4.2\% & 45.8\% \\
+12\by12 & 98.1 & 0.00 & 2.1\% & 3.3\% & 45.5\% \\
+16\by16 & 177.8 & 0.00 & 1.4\% & 2.1\% & 45.1\% \\
+20\by20 & 274.7 & 0.00 & 1.1\% & 1.6\% & 45.1\% \\
+24\by24 & 393.5 & 0.00 & 0.9\% & 1.2\% & 44.8\% \\
+\bottomrule
+\end{tabular}
+\caption{Labels by grid size (training patients).}
+\label{tab:labels}
+\end{tablehere}
+
+Four properties of the labels matter for everything that follows.
+\begin{itemize}
+\item \textbf{The threshold is zero on every grid except 6\by6.} Lesions are rare, so 96--99\% of regions in stable
+      eyes have a score of exactly zero. ``Worsened'' then means ``any measured increase''.
+\item \textbf{Worsening is rare and about half of all eyes have none.} This makes the primary Dice endpoint
+      insensitive (Section~\ref{sec:metrics}).
+\item \textbf{The two visits were photographed on different cameras.} In clinically stable eyes the detected
+      haemorrhage and exudate area is about 2.5 times larger at follow-up. Part of the measured ``worsening'' is
+      therefore a camera effect and not disease.
+\item \textbf{The label follows clinical progression only weakly.} An eye's share of worsened regions separates
+      patients whose grade increased from the others with an AUC of about 0.63 in training data.
+\end{itemize}
+
+\section{Part 2: does neighbour coupling improve prediction?}
+
+\subsection{Models}
+
+Each eye is a graph: regions are nodes, and each region is linked to its eight neighbours with weight
+$w_{ij}=1$ for side neighbours and $1/\sqrt{2}$ for diagonal neighbours. The conditional Ising model gives a map
+$z\in\{0,1\}^n$ the energy
+\[
+E(z)=-\sum_i h_i z_i-J\sum_{i<j}w_{ij}z_iz_j,\qquad h_i=x_i^{\top}\beta,\qquad p(z\mid x)\propto e^{-E(z)} .
+\]
+The field $h_i$ depends on baseline information only: the region's vessel density, the area of each lesion class
+and the microaneurysm count, the same quantities averaged over its neighbours, its position in the eye, and the
+patient's age, HbA1c, fasting glucose, sex, hypertension and baseline grade.
+
+\begin{itemize}
+\item \textbf{Independent model:} $J=0$. Every region is predicted on its own (a logistic regression).
+\item \textbf{Spatial model:} $J>0$. A region is more likely to worsen if its neighbours do.
+\item \textbf{XGBoost}~\cite{xgb}\textbf{:} gradient-boosted trees on the same features, as a reference from outside the Ising family.
+\end{itemize}
+
+The Ising models are fitted by L2-penalised maximum pseudolikelihood~\cite{besag} with every patient given equal weight. For
+prediction, probabilities are estimated by Gibbs sampling (4 chains, 1,000 burn-in sweeps, 10,000 retained sweeps
+in total), and the most probable map is computed exactly by a minimum cut~\cite{greig}, which is possible because $J\ge 0$.
+
+\subsection{Endpoints}
+\label{sec:metrics}
+
+\begin{itemize}
+\item \textbf{Dice}~\cite{dice} (primary): overlap between the predicted and the observed map, from 0 to 1. By the protocol's
+      convention an eye with no observed worsening scores 1 for an empty prediction and 0 for any other.
+\item \textbf{Brier score}~\cite{brier}: mean squared error of the predicted probabilities. \emph{Brier skill} is the
+      improvement relative to predicting the training average rate everywhere; 0 means no better.
+\item \textbf{Eye-level AUC}: how well the predicted burden separates eyes with any worsening from eyes with none.
+\end{itemize}
+Differences between models are computed per patient and reported with a 95\% bootstrap interval (10,000
+resamples of patients) and a Wilcoxon signed-rank test.
+
+\subsection{What happened on validation}
+
+Fourteen models were first fitted as the proposal specifies: an independent and a spatial model at each of the
+seven grid sizes. Neighbouring regions really do worsen together (Figure~\ref{fig:neighbours}), so the fitted
+coupling came out large, between 1.26 and 2.06.
+
+\begin{figurehere}
+\centering
+\includegraphics[width=0.62\textwidth]{neighbours.png}
+\caption{Share of regions that worsened, by the number of their eight neighbours that worsened (16\by16 grid,
+training eyes).}
+\label{fig:neighbours}
+\end{figurehere}
+
+A model with coupling that strong predicts all-or-nothing maps. On the coarse grids its most probable map was
+empty for every validation eye; on the fine grids it covered most of the eye, and its predicted probabilities
+averaged 0.2 to 0.96 where the observed rate is 1--4\%. Its validation Brier score was up to 85 times that of
+simply guessing the average rate (Figure~\ref{fig:validation}).
+
+\begin{figurehere}
+\centering
+\includegraphics[width=\textwidth]{validation_free_coupling.png}
+\caption{Left: the coupling fitted freely. Right: validation error relative to guessing the average rate
+(1 = no better than guessing; note the logarithmic scale).}
+\label{fig:validation}
+\end{figurehere}
+
+The cause is a mismatch between fitting and use. Pseudolikelihood learns the coupling from each region
+\emph{given its neighbours' observed outcomes}. At prediction time no outcome is known, and a strongly coupled
+model then reinforces its own guesses until the whole map flips one way.
+
+\textbf{Final design (fixed before the test set was read).} The coupling is therefore held at the value from
+$\{0.1, 0.2, 0.3, 0.5, 0.75, 1.0\}$ that gives the lowest validation Brier score, and the other coefficients are
+refitted. Labels, features, endpoints and the comparison with $J=0$ stayed as in the proposal. Validation chose
+the smallest value, $J=0.1$, at every grid size (Table~\ref{tab:val}).
+
+\begin{tablehere}
+\centering
+\begin{tabular}{cccc}
+\toprule
+Grid & Independent ($J=0$) & Spatial ($J=0.1$) & XGBoost \\
+\midrule
+6\by6 & 0.06362 & 0.06363 & 0.06253 \\
+8\by8 & 0.05280 & 0.05287 & 0.05151 \\
+10\by10 & 0.03712 & 0.03715 & 0.03633 \\
+12\by12 & 0.02903 & 0.02904 & 0.02869 \\
+16\by16 & 0.01879 & 0.01880 & 0.01848 \\
+20\by20 & 0.01329 & 0.01329 & 0.01317 \\
+24\by24 & 0.01084 & 0.01084 & 0.01085 \\
+\bottomrule
+\end{tabular}
+\caption{Validation Brier score of the frozen models (lower is better).}
+\label{tab:val}
+\end{tablehere}
+
+All choices (penalty strength, $J$, XGBoost settings, probability thresholds) were computed from training and
+validation data only and written to a file whose hash was recorded before the test set was read. The test script was
+first run on validation eyes to check the code, then run once on the test eyes; it refuses to run a second time.
+The 6\by6 grid is the primary analysis; the other six grids form a secondary table declared in advance.
+
+\subsection{Final test}
+
+The test set has 53 patients and 90 eye pairs. At 6\by6, 44 of the 90 eyes have at least one worsened region and
+6.4\% of regions worsened.
+
+\begin{tablehere}
+\centering
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Model & Dice & Predicted maps & Dice, eyes & Brier & Brier & AUC, any \\
+ & & that are empty & that worsened & score & skill & worsening \\
+\midrule
+Independent ($J=0$) & 0.516 & 98\% & 0.017 & 0.05489 & $+5.2\%$ & 0.670 \\
+Spatial ($J=0.1$) & 0.516 & 98\% & 0.017 & 0.05488 & $+5.3\%$ & 0.666 \\
+XGBoost & 0.514 & 99\% & 0.007 & 0.05451 & $+5.9\%$ & 0.672 \\
+Always-empty map & 0.509 & 100\% & 0.000 & & & \\
+\bottomrule
+\end{tabular}
+\caption{Final test, 6\by6 grid (primary analysis).}
+\label{tab:test}
+\end{tablehere}
+
+\begin{figurehere}
+\centering
+\includegraphics[width=\textwidth]{test_primary.png}
+\caption{Dice of the most probable map on the test eyes. Half of the eyes have no worsening, so the always-empty
+map already scores 0.509.}
+\label{fig:test}
+\end{figurehere}
+
+\begin{itemize}
+\item \textbf{Primary result.} Spatial minus independent, Dice: $0.000$ (95\% interval 0.000 to 0.000; Wilcoxon
+      $p=1.00$). The two models gave the same map for all 53 patients.
+\item Brier score, spatial minus independent: $-0.00001$ (95\% interval $-0.00007$ to $+0.00005$; $p=0.64$).
+\item Spatial minus XGBoost, Dice: $+0.002$ (95\% interval $-0.006$ to $+0.011$; $p=0.65$).
+\item With a probability threshold tuned on validation eyes instead of the most probable map, fewer maps are empty
+      (70--80\%) and Dice on eyes that worsened rises to about 0.15 for the Ising models, but the spatial model is
+      still no better than the independent one ($-0.009$, 95\% interval $-0.034$ to $+0.008$).
+\end{itemize}
+
+The same holds at every other grid size (Table~\ref{tab:grids}, Figure~\ref{fig:skill}): the spatial-minus-independent
+Dice difference is 0.000 on all seven grids.
+
+\begin{tablehere}
+\centering
+\small
+\begin{tabular}{c|cccc|ccc}
+\toprule
+ & \multicolumn{4}{c|}{Dice} & \multicolumn{3}{c}{Brier skill} \\
+Grid & Empty map & Indep. & Spatial & XGBoost & Indep. & Spatial & XGBoost \\
+\midrule
+6\by6 & 0.509 & 0.516 & 0.516 & 0.514 & 5.2\% & 5.3\% & 5.9\% \\
+8\by8 & 0.462 & 0.468 & 0.468 & 0.468 & 3.8\% & 3.9\% & 4.0\% \\
+10\by10 & 0.462 & 0.462 & 0.462 & 0.462 & 3.0\% & 2.9\% & 4.4\% \\
+12\by12 & 0.472 & 0.472 & 0.472 & 0.464 & 2.6\% & 2.6\% & 4.3\% \\
+16\by16 & 0.462 & 0.462 & 0.462 & 0.462 & 1.5\% & 1.5\% & 3.0\% \\
+20\by20 & 0.462 & 0.462 & 0.462 & 0.453 & 1.2\% & 1.2\% & 2.6\% \\
+24\by24 & 0.462 & 0.462 & 0.462 & 0.465 & 0.9\% & 0.9\% & 2.2\% \\
+\bottomrule
+\end{tabular}
+\caption{All 21 tested models (three per grid size) on the test eyes.}
+\label{tab:grids}
+\end{tablehere}
+
+\begin{figurehere}
+\centering
+\includegraphics[width=0.72\textwidth]{test_skill_by_grid.png}
+\caption{Brier skill on the test eyes by grid size.}
+\label{fig:skill}
+\end{figurehere}
+
+\subsection{Conclusion for part 2}
+
+Neighbour coupling does not improve two-year regional prediction from baseline photographs in this dataset. More
+broadly, the baseline features carry little information about where worsening will appear: the models are at most
+6\% better than the average rate in probability accuracy, the skill shrinks as the grid gets finer, and almost
+every most-probable map is empty because no region's predicted probability reaches one half. The models can tell
+\emph{whether} an eye will worsen to some degree (AUC about 0.67) but not \emph{where}.
+
+\begin{thebibliography}{9}
+\bibitem{besag} J.~Besag. Statistical analysis of non-lattice data. \emph{The Statistician}, 24(3):179--195, 1975.
+\bibitem{greig} D.~M. Greig, B.~T. Porteous, A.~H. Seheult. Exact maximum a posteriori estimation for binary images.
+\emph{Journal of the Royal Statistical Society B}, 51(2):271--279, 1989.
+\bibitem{goto19} H.~Goto, K.~Tatsumura, A.~R. Dixon. Combinatorial optimization by simulating adiabatic bifurcations
+in nonlinear Hamiltonian systems. \emph{Science Advances}, 5(4):eaav2372, 2019.
+\bibitem{goto21} H.~Goto et al. High-performance combinatorial optimization based on classical mechanics.
+\emph{Science Advances}, 7(6):eabe7953, 2021.
+\bibitem{xgb} T.~Chen, C.~Guestrin. XGBoost: a scalable tree boosting system. \emph{Proc.\ KDD}, 2016.
+\bibitem{dice} L.~R. Dice. Measures of the amount of ecologic association between species. \emph{Ecology},
+26(3):297--302, 1945.
+\bibitem{brier} G.~W. Brier. Verification of forecasts expressed in terms of probability. \emph{Monthly Weather
+Review}, 78(1):1--3, 1950.
+\end{thebibliography}
+
+\end{document}

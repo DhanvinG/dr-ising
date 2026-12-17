@@ -1,0 +1,156 @@
+[
+ {
+  "grid": 6,
+  "model": "independent",
+  "file": "ising_g6.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 6,
+  "model": "spatial",
+  "file": "ising_g6.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 6,
+  "model": "xgboost",
+  "file": "xgb_g6.json",
+  "max_depth": 2,
+  "learning_rate": 0.03,
+  "min_child_weight": 1.0
+ },
+ {
+  "grid": 8,
+  "model": "independent",
+  "file": "ising_g8.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 8,
+  "model": "spatial",
+  "file": "ising_g8.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 8,
+  "model": "xgboost",
+  "file": "xgb_g8.json",
+  "max_depth": 2,
+  "learning_rate": 0.03,
+  "min_child_weight": 1.0
+ },
+ {
+  "grid": 10,
+  "model": "independent",
+  "file": "ising_g10.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 10,
+  "model": "spatial",
+  "file": "ising_g10.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 10,
+  "model": "xgboost",
+  "file": "xgb_g10.json",
+  "max_depth": 2,
+  "learning_rate": 0.03,
+  "min_child_weight": 1.0
+ },
+ {
+  "grid": 12,
+  "model": "independent",
+  "file": "ising_g12.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 12,
+  "model": "spatial",
+  "file": "ising_g12.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 12,
+  "model": "xgboost",
+  "file": "xgb_g12.json",
+  "max_depth": 3,
+  "learning_rate": 0.03,
+  "min_child_weight": 1.0
+ },
+ {
+  "grid": 16,
+  "model": "independent",
+  "file": "ising_g16.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 16,
+  "model": "spatial",
+  "file": "ising_g16.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 16,
+  "model": "xgboost",
+  "file": "xgb_g16.json",
+  "max_depth": 4,
+  "learning_rate": 0.03,
+  "min_child_weight": 10.0
+ },
+ {
+  "grid": 20,
+  "model": "independent",
+  "file": "ising_g20.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 20,
+  "model": "spatial",
+  "file": "ising_g20.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 20,
+  "model": "xgboost",
+  "file": "xgb_g20.json",
+  "max_depth": 4,
+  "learning_rate": 0.03,
+  "min_child_weight": 1.0
+ },
+ {
+  "grid": 24,
+  "model": "independent",
+  "file": "ising_g24.json",
+  "J": 0.0,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 24,
+  "model": "spatial",
+  "file": "ising_g24.json",
+  "J": 0.1,
+  "n_coefficients": 28
+ },
+ {
+  "grid": 24,
+  "model": "xgboost",
+  "file": "xgb_g24.json",
+  "max_depth": 4,
+  "learning_rate": 0.03,
+  "min_child_weight": 10.0
+ }
+]
